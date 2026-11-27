@@ -14,8 +14,10 @@ How it works:
   256 distinct colours, grey (type 0) or grey+alpha (type 4) for grey images, RGB (type 2)
   when fully opaque, RGBA (type 6) otherwise. Palette entries carry a `tRNS` chunk only
   when some entry is actually transparent.
-- Picks each row's PNG filter by the minimum signed-sum heuristic over all five filters.
-- Deflates the filtered rows once, at zlib level 9 / memLevel 9.
+- Filters the rows twice: once picking each row's filter by the minimum signed-sum
+  heuristic over all five filters, once with fixed Paeth.
+- Deflates all four combinations — the two filterings × memLevel 8 and 9, all at zlib
+  level 9 — and keeps the smallest output.
 
 Fully deterministic: fixed work per image, no clock, no environment input, no reads
 outside `/input` and `/bot`, so two executions write byte-identical output.

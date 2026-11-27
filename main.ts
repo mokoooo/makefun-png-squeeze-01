@@ -5,7 +5,7 @@
 // deflate at level 9 / memLevel 9. Fully deterministic: fixed work per image, no clock, no
 // environment input, no reads outside /input and /bot.
 import { inflateSync, deflateSync } from 'node:zlib';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -288,6 +288,7 @@ function encodePng(rgba, width, height) {
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 for (const id of readdirSync(I).sort()) {
+  if (!statSync(join(I, id)).isDirectory()) continue; // skip stray non-directory entries
   const image = decodePng(new Uint8Array(readFileSync(join(I, id, 'image.png'))));
   mkdirSync(join(O, id), { recursive: true });
   writeFileSync(join(O, id, 'image.png'), encodePng(image.rgba, image.width, image.height));
