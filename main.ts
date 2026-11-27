@@ -247,14 +247,19 @@ function encodePng(rgba, width, height) {
   else colourType = allOpaque ? 2 : 6;
 
   const samples = toSamples(rgba, width, height, colourType, palette);
-  // Two deterministic filter strategies, keep whichever deflates smaller: per-row
-  // minimum signed-sum, and fixed Paeth (which zlib's LZ77 often likes better on
-  // multi-byte samples). Fixed work, no clock, so the choice is deterministic.
+  // Four deterministic candidates, keep whichever deflates smallest: per-row minimum
+  // signed-sum vs fixed Paeth filters, each at memLevel 8 and 9 (measured: memLevel 8
+  // beats 9 on RGBA rows here, the reverse elsewhere). Fixed work, no clock, so the
+  // choice is deterministic.
   const rawMinSum = filterImage(samples, width, height, colourType, 'minsum');
   const rawPaeth = filterImage(samples, width, height, colourType, 4);
-  const compMinSum = deflateSync(rawMinSum, { level: 9, memLevel: 9 });
-  const compPaeth = deflateSync(rawPaeth, { level: 9, memLevel: 9 });
-  const compressed = compPaeth.length < compMinSum.length ? compPaeth : compMinSum;
+  let compressed = null;
+  for (const raw of [rawMinSum, rawPaeth]) {
+    for (const memLevel of [8, 9]) {
+      const c = deflateSync(raw, { level: 9, memLevel });
+      if (compressed === null || c.length < compressed.length) compressed = c;
+    }
+  }
 
   const chunks = [['IHDR', ihdrOf(width, height, colourType)]];
   if (colourType === 3) {
