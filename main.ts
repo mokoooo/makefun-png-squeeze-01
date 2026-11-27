@@ -208,7 +208,7 @@ function filterRowScored(type, cur, prev, bpp, out) {
 
 const BPP = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
-function filterImage(samples, width, height, colourType) {
+function filterImage(samples, width, height, colourType, choose) {
   const bpp = BPP[colourType];
   const stride = width * bpp;
   const raw = new Uint8Array(height * (stride + 1));
@@ -216,6 +216,11 @@ function filterImage(samples, width, height, colourType) {
   for (let y = 0; y < height; y++) {
     const cur = samples.subarray(y * stride, (y + 1) * stride);
     const prev = y === 0 ? null : samples.subarray((y - 1) * stride, y * stride);
+    if (typeof choose === 'number') {
+      raw[y * (stride + 1)] = choose;
+      filterRowScored(choose, cur, prev, bpp, raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+      continue;
+    }
     let bestType = 0;
     let bestScore = Infinity;
     for (let t = 0; t < 5; t++) {
@@ -234,14 +239,22 @@ function filterImage(samples, width, height, colourType) {
 // --- Encode one image -------------------------------------------------------------
 function encodePng(rgba, width, height) {
   const { distinct, palette, allGrey, allOpaque } = analyze(rgba);
+  // Grey images go grey: a palette would scramble their smooth gradients into unrelated
+  // indices (measured: palette 223 KB vs grey 115 KB on a 232-grey-level image).
   let colourType;
-  if (distinct <= 256) colourType = 3;
-  else if (allGrey) colourType = allOpaque ? 0 : 4;
+  if (allGrey) colourType = allOpaque ? 0 : 4;
+  else if (distinct <= 256) colourType = 3;
   else colourType = allOpaque ? 2 : 6;
 
   const samples = toSamples(rgba, width, height, colourType, palette);
-  const raw = filterImage(samples, width, height, colourType);
-  const compressed = deflateSync(raw, { level: 9, memLevel: 9 });
+  // Two deterministic filter strategies, keep whichever deflates smaller: per-row
+  // minimum signed-sum, and fixed Paeth (which zlib's LZ77 often likes better on
+  // multi-byte samples). Fixed work, no clock, so the choice is deterministic.
+  const rawMinSum = filterImage(samples, width, height, colourType, 'minsum');
+  const rawPaeth = filterImage(samples, width, height, colourType, 4);
+  const compMinSum = deflateSync(rawMinSum, { level: 9, memLevel: 9 });
+  const compPaeth = deflateSync(rawPaeth, { level: 9, memLevel: 9 });
+  const compressed = compPaeth.length < compMinSum.length ? compPaeth : compMinSum;
 
   const chunks = [['IHDR', ihdrOf(width, height, colourType)]];
   if (colourType === 3) {
